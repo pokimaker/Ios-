@@ -7,7 +7,7 @@ on:
 
 jobs:
   build-ios:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
 
     steps:
       - name: Checkout repository
@@ -84,3 +84,4 @@ jobs:
         with:
           name: Widget10K-iOS-IPA
           path: ${{ env.WORKDIR }}/Widget10K-iOS.ipa
+          
