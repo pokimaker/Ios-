@@ -1,0 +1,86 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare iOS project directory
+        run: |
+          if [ -f "project.yml" ]; then
+            echo "Building directly from repo root"
+            echo "WORKDIR=." >> "$GITHUB_ENV"
+          elif [ -f "code/project.yml" ]; then
+            echo "Building from code/ folder"
+            echo "WORKDIR=code" >> "$GITHUB_ENV"
+          else
+            rm -rf ios_project
+            mkdir -p ios_project
+            if [ -f "Widget10K-iOS.zip" ]; then
+              ZIP_FILE="Widget10K-iOS.zip"
+            elif [ -f "code/Widget10K-iOS.zip" ]; then
+              ZIP_FILE="code/Widget10K-iOS.zip"
+            else
+              ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | sort | head -n 1)
+            fi
+
+            if [ -z "$ZIP_FILE" ]; then
+              echo "Ошибка: не найден ни project.yml, ни .zip архив"
+              exit 1
+            fi
+
+            echo "Unpacking: $ZIP_FILE"
+            unzip -oq "$ZIP_FILE" -d ios_project
+
+            PROJ_FILE=$(find ios_project -maxdepth 2 -name "project.yml" | head -n 1)
+            if [ -z "$PROJ_FILE" ]; then
+              echo "Ошибка: внутри архива не найден project.yml"
+              exit 1
+            fi
+            echo "WORKDIR=$(dirname "$PROJ_FILE")" >> "$GITHUB_ENV"
+          fi
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ${{ env.WORKDIR }}
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app (Release)
+        working-directory: ${{ env.WORKDIR }}
+        run: |
+          xcodebuild \
+            -project Widget10K.xcodeproj \
+            -scheme Widget10K \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            SYMROOT="$PWD/build_out" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        working-directory: ${{ env.WORKDIR }}
+        run: |
+          rm -rf Payload Widget10K-iOS.ipa
+          mkdir -p Payload
+          cp -R build_out/Release-iphoneos/Widget10K.app Payload/
+          zip -qry Widget10K-iOS.ipa Payload
+          ls -lh Widget10K-iOS.ipa
+
+      - name: Upload iOS IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Widget10K-iOS-IPA
+          path: ${{ env.WORKDIR }}/Widget10K-iOS.ipa
